@@ -420,11 +420,12 @@
                 <state_interface name="effort"/>
             </joint>
             <joint name="${prefix}_base_joint_gripper_left">
-                <state_interface name="position">
-                </state_interface>
+                <state_interface name="position"/>
+                <state_interface name="velocity"/>
             </joint>
             <joint name="${prefix}_base_joint_gripper_right">
                 <state_interface name="position"/>
+                <state_interface name="velocity"/>
             </joint>
         </xacro:unless>
         <xacro:if value="${real_hardware}">
@@ -439,12 +440,24 @@
                 <param name="grasping_force">${config_file.get('grasping_force')}</param>
                 <param name="speed">${config_file.get('speed')}</param>
                 <param name="finger_sensors">${config_file.get('finger_sensors')}</param>
+                <param name="control_mode">${config_file.get('control_mode', 'native')}</param>
+                <param name="max_force">${config_file.get('max_force', 20.0)}</param>
+                <param name="force_travel">${config_file.get('force_travel', 0.020)}</param>
             </hardware>
             <joint name="${prefix}_joint">
                 <command_interface name="position"/>
                 <state_interface name="position"/>
                 <state_interface name="velocity"/>
                 <state_interface name="effort"/>
+            </joint>
+            <!-- Fingers: URDF mimic of ${prefix}_joint, computed by WSG50HardwareInterface from the width. -->
+            <joint name="${prefix}_base_joint_gripper_left">
+                <state_interface name="position"/>
+                <state_interface name="velocity"/>
+            </joint>
+            <joint name="${prefix}_base_joint_gripper_right">
+                <state_interface name="position"/>
+                <state_interface name="velocity"/>
             </joint>
         </xacro:if>
 
