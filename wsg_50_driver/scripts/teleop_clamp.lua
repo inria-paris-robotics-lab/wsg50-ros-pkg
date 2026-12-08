@@ -10,7 +10,8 @@
 --        The fingers track `width` with a speed loop running here at ~100 Hz (no stop/start per target).
 --        Closing onto a part (axis blocked) clamps it with grasping.clamp(): the clamping force grows from
 --        FMIN to fmax as the target goes ftravel mm inside the contact width. A target opened past the
---        contact releases it.
+--        contact releases it. The target may go below 0 (down to -ftravel): the fingers stop at WIDTH_MIN
+--        but the force uses the unclamped target, so a thin part can be clamped with fmax too.
 --   0xB2 SPEED   v[mm/s]                            raw mc.speed(v)                                  (test)
 --   0xB3 MOVE    width[mm] speed[mm/s]              raw mc.move(width, speed, stop on block), no wait (test)
 --   0xB4 CLAMP   force[N]                           raw mc.force(force) + grasping.clamp()           (test)
@@ -48,6 +49,7 @@ local E_FAIL = E_CMD_FAILED or 18
 local MODE_IDLE, MODE_TRACK, MODE_CLAMPED = 0, 1, 2
 local mode = MODE_IDLE
 local target, vmax, fmax, ftravel, vff = nil, 200.0, 20.0, 20.0, 0.0
+local target_raw = nil       -- target before clamping to [WIDTH_MIN, WIDTH_MAX], sets the force
 local track_force_set = false
 local contact = nil          -- width where the part was touched
 local clamped_force = nil
@@ -83,7 +85,7 @@ end
 
 -- Force for the current target: FMIN at the contact width, fmax ftravel mm inside it.
 local function target_force()
-  local depth = contact - target
+  local depth = contact - target_raw
   return FMIN + (fmax - FMIN) * clamp(depth / math.max(ftravel, 0.1), 0.0, 1.0)
 end
 
@@ -179,9 +181,10 @@ end
 
 local function handle(id, p)
   if id == ID_TARGET then
-    target, vmax, fmax, ftravel = clamp(f32(p, 1), WIDTH_MIN, WIDTH_MAX), f32(p, 5), f32(p, 9), f32(p, 13)
+    target_raw, vmax, fmax, ftravel = f32(p, 1), f32(p, 5), f32(p, 9), f32(p, 13)
+    target = clamp(target_raw, WIDTH_MIN, WIDTH_MAX)
     loops_since_target = 0
-    vff = (#p >= 20) and f32(p, 17) or 0.0
+    vff = (#p >= 20 and target == target_raw) and f32(p, 17) or 0.0  -- no feed-forward into an end stop
     vmax = math.abs(vmax)
     fmax = math.max(fmax, FMIN)
     if mode == MODE_IDLE then mode, contact = MODE_TRACK, nil end

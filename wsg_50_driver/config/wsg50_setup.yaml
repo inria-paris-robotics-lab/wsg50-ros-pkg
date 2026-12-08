@@ -15,3 +15,4 @@ finger_sensors: "false"
 control_mode: "script"
 max_force: 40.0           # N, script mode: clamping force when the target is force_travel below the contact
 force_travel: 0.020       # m, script mode: target depth below the contact width that reaches max_force
+#                         (targets down to -force_travel are allowed: max_force reachable on thin parts)

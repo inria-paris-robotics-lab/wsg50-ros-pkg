@@ -6,6 +6,8 @@
 --   force limit = FMIN + (fmax - FMIN) * min(|e| / ftravel, 1)    (motor current limit)
 -- In free space the fingers track the target; blocked on a part, the speed loop saturates on the force limit,
 -- so the grip force is FMIN + stiffness * depth of the target in the part (stiffness = (fmax - FMIN) / ftravel).
+-- The target may go below 0 (down to -ftravel): the fingers stop at WIDTH_MIN but the force uses the unclamped
+-- target, so a thin part can be gripped with fmax too.
 --
 -- Install: upload to /user on the gripper (Scripting > File Manager), run it from Scripting > Interactive
 -- Scripting (console output visible there), or set it as autostart script (Settings > System) once tested.
@@ -41,6 +43,7 @@ local E_FAIL = E_CMD_FAILED or 18
 local MODE_IDLE, MODE_TRACK = 0, 1
 local mode = MODE_IDLE
 local target, vmax, fmax, ftravel, vff = nil, 200.0, 20.0, 20.0, 0.0
+local target_raw = nil  -- target before clamping to [WIDTH_MIN, WIDTH_MAX], sets the force
 local accel_set = false
 local force_set, force_age = nil, 0  -- force limit last sent, loops since
 local moving = false                 -- a speed command is active
@@ -73,7 +76,7 @@ local function track()
   end
   local pos = mc.position()
   local e = target - pos
-  local f = FMIN + (fmax - FMIN) * clamp(math.abs(e) / math.max(ftravel, 0.1), 0.0, 1.0)
+  local f = FMIN + (fmax - FMIN) * clamp(math.abs(target_raw - pos) / math.max(ftravel, 0.1), 0.0, 1.0)
   force_age = force_age + 1
   if force_set == nil or (force_age >= FORCE_CYCLES and math.abs(f - force_set) >= FORCE_STEP) then
     mc.force(f)
@@ -94,8 +97,9 @@ end
 
 local function handle(id, p)
   if id == ID_TARGET then
-    target, vmax, fmax, ftravel = clamp(f32(p, 1), WIDTH_MIN, WIDTH_MAX), math.abs(f32(p, 5)), f32(p, 9), f32(p, 13)
-    vff = (#p >= 20) and f32(p, 17) or 0.0
+    target_raw, vmax, fmax, ftravel = f32(p, 1), math.abs(f32(p, 5)), f32(p, 9), f32(p, 13)
+    target = clamp(target_raw, WIDTH_MIN, WIDTH_MAX)
+    vff = (#p >= 20 and target == target_raw) and f32(p, 17) or 0.0  -- no feed-forward into an end stop
     fmax = math.max(fmax, FMIN)
     loops_since_target = 0
     mode = MODE_TRACK
