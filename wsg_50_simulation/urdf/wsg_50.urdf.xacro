@@ -6,6 +6,12 @@
                     Use e.g. for single contact point tip on finger. (default 0) -->
 <xacro:macro name="wsg_50_xacro" params="prefix parent finger_length finger_tip *origin sim_standalone:=false real_hardware:=false finger_type:='soft' config_file:=${xacro.load_yaml('$(find wsg_50_driver)/config/wsg50_setup.yaml')}">
 
+    <!-- Box around the connectors and their angled plugs [m]: length out of the housing, top and bottom from the
+         mounting face (the plugs go a bit lower than the 14 mm mounting plate) -->
+    <xacro:property name="connectors_length" value="0.033"/>
+    <xacro:property name="connectors_top" value="0.033"/>
+    <xacro:property name="connectors_bottom" value="-0.019"/>
+
     <link name="${prefix}_base"/>
 
     <joint name="${prefix}_base_joint" type="fixed">
@@ -75,6 +81,24 @@
             <origin xyz="0.0 0 0" rpy="0 0 0" />
             <geometry>
                 <mesh filename="file://$(find wsg_50_simulation)/meshes/WSG50_110.stl" scale="1 1 1"/>
+            </geometry>
+        </collision>
+
+        <!-- Connectors (2x M8 + M12 cable gland) with their plugs, not in the mesh: on the end face opposite
+             the chamfer (x = -73 mm), near the mounting face (centres 8-9 mm above it), Weiss drawing WPG-0000. -->
+        <visual>
+            <origin xyz="${-0.073 - connectors_length / 2} 0 ${(connectors_top + connectors_bottom) / 2}" rpy="0 0 0" />
+            <geometry>
+                <box size="${connectors_length} 0.05 ${connectors_top - connectors_bottom}"/>
+            </geometry>
+            <material name="wsg_connectors">
+                <color rgba="0.2 0.2 0.2 1"/>
+            </material>
+        </visual>
+        <collision>
+            <origin xyz="${-0.073 - connectors_length / 2} 0 ${(connectors_top + connectors_bottom) / 2}" rpy="0 0 0" />
+            <geometry>
+                <box size="${connectors_length} 0.05 ${connectors_top - connectors_bottom}"/>
             </geometry>
         </collision>
     </link>
