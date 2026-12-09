@@ -2,23 +2,23 @@
 #include <chrono>
 #include <algorithm>
 #include <wsg_50_interface/wsg_ros_interface.hpp>
+#include <pluginlib/class_list_macros.hpp>
+
 namespace wsg_50_interface
 {
 
-  WSG50HardwareInterface::WSG50HardwareInterface(): wsg_(), last_goal_position_(0.0),mode_(0){}
+  WSG50HardwareInterface::WSG50HardwareInterface(): wsg_(), last_goal_position_(0.0), mode_(0){}
 
   WSG50HardwareInterface::~WSG50HardwareInterface(){ stop_command_thread(); }
 
   hardware_interface::CallbackReturn WSG50HardwareInterface::on_init(const hardware_interface::HardwareInfo & info)
   {
-    // Check if the hardware interface is valid
     if (hardware_interface::SystemInterface::on_init(info) != hardware_interface::CallbackReturn::SUCCESS)
     {
       return hardware_interface::CallbackReturn::ERROR;
     }
 
-    // Getting the gripper parameters
-    wsg_.name_ = info.joints[0].name; 
+    wsg_.name_ = info.joints[0].name;
     const auto limits = info.limits.find(wsg_.name_);
     if (limits != info.limits.end() && limits->second.has_position_limits)
     {
@@ -55,7 +55,6 @@ namespace wsg_50_interface
       grasp_width_ = std::stod(grasp_width->second);
     }
 
-    // Mimic joints (fingers) declared in the <ros2_control> tag: their URDF <mimic> is parsed into info.mimic_joints.
     for (const auto & mimic : info.mimic_joints)
     {
       if (mimic.mimicked_joint_index != 0)
@@ -67,7 +66,6 @@ namespace wsg_50_interface
       mimics_.push_back({info.joints[mimic.joint_index].name, mimic.multiplier, mimic.offset});
     }
 
-    // Check the communication protocol
     if (wsg_.protocol_ == "udp")
     {
       wsg_.local_port_ = std::stoi(info.hardware_parameters.at("local_port"));
@@ -91,8 +89,7 @@ namespace wsg_50_interface
 
     if (script_mode_)
     {
-      // State comes with every script reply (50 Hz); the width auto-update only keeps traffic flowing so a
-      // send never waits long for the socket mutex held by the reader's recv().
+      // The state comes with each script reply; this auto-update only keeps the reader's recv() from blocking sends.
       wsg_.auto_update_ids_ = {0x43};
       wsg_.auto_update_ms_ = 20;
     }
@@ -113,7 +110,7 @@ namespace wsg_50_interface
 
     if (script_mode_)
     {
-      // The script must be running on the gripper: ask for its state and wait for the reply.
+      // Check that the script runs on the gripper.
       wsg_.script_reply_ns_ = 0;
       wsg_.script_status_ = -1;
       msg_t req; req.id = 0xB0; req.len = 0; req.data = nullptr;
@@ -134,8 +131,7 @@ namespace wsg_50_interface
       RCLCPP_INFO(rclcpp::get_logger("WSG50HardwareInterface"), "Gripper script answers");
     }
 
-    // Controllers hold the width they read when they activate: publish the measured width before returning,
-    // never the 0 of a width not received yet (a gripper controller would then close the gripper).
+    // Controllers hold the width read at activation: wait for a measured one, a 0 would close the gripper.
     for (int i = 0; i < 100 && !wsg_.width_received_; ++i)
     {
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -152,8 +148,7 @@ namespace wsg_50_interface
       mimic.position = mimic.multiplier * width_state_ + mimic.offset;
     }
 
-    // No command until a controller writes one: goal_width_ was never initialized, so the first write()
-    // sent a garbage width (e.g. 7e132) to the gripper at startup.
+    // No command until a controller writes one.
     wsg_.goal_width_ = std::numeric_limits<double>::quiet_NaN();
     last_goal_position_ = std::numeric_limits<double>::quiet_NaN();
 
@@ -181,9 +176,8 @@ namespace wsg_50_interface
       }
       if (!woken)
       {
-        // Commands are sent without reading the reply: a MOVE can be rejected (E_ALREADY_RUNNING while the
-        // fingers are still stopping) and leave the gripper idle off target. Re-send it in that case only;
-        // a MOVE stopped by an object ends in ERROR, not IDLE, so it is not pushed again.
+        // A MOVE rejected while the fingers were still stopping leaves the gripper IDLE off target: re-send it.
+        // A MOVE stopped by an object ends in ERROR, so it is not pushed again.
         const bool idle = wsg_.grasp_state_ == GRASP_STATE_IDLE && !(wsg_.system_flags_ & WSG_SF_MOVING);
         if (!grasping_ && idle && std::isfinite(cmd_width_) && std::abs(wsg_.width_ - cmd_width_) > kRetryTolerance)
         {
@@ -198,7 +192,7 @@ namespace wsg_50_interface
       }
       if (wsg_.grasp_state_ < 0)
       {
-        // Gripper state / width not received yet (first auto-update): wait, then take the latest target.
+        // No gripper state yet.
         lock.unlock();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         lock.lock();
@@ -206,7 +200,7 @@ namespace wsg_50_interface
       }
       const double width = cmd_width_;
       cmd_pending_ = false;
-      lock.unlock();  // write() can queue the next target while this one is being sent
+      lock.unlock();
 
       const auto start = std::chrono::steady_clock::now();
       if (!apply_target(width))
@@ -238,14 +232,14 @@ namespace wsg_50_interface
     {
       if (grasping_)
       {
-        return true;  // already grasping / holding
+        return true;
       }
       if (state == GRASP_STATE_ERROR && ack_fault(true) != 0) return false;
       if (state == GRASP_STATE_POSITIONING || state == GRASP_STATE_RELEASING)
       {
         if (stop(true) != 0) return false;
       }
-      // Never above the current width: GRASP moves toward its width, so a larger one opens (inner grip).
+      // GRASP toward a larger width would open the fingers (inner grip).
       const float nominal = std::max(0.0f, std::min(target_mm, current_mm));
       RCLCPP_INFO(logger, "Gripper: GRASP %.1f mm", nominal);
       grasping_ = true;
@@ -258,7 +252,7 @@ namespace wsg_50_interface
       grasping_ = false;
       if (state == GRASP_STATE_HOLDING)
       {
-        // RELEASE opens only (it does not pinch); a target inside the part is reached by the next MOVEs.
+        // RELEASE only opens; a target inside the part is reached by the next MOVEs.
         const float open_mm = std::max(target_mm, current_mm + 5.0f);
         RCLCPP_INFO(logger, "Gripper: RELEASE to %.1f mm", open_mm);
         last_sent_width_ = open_mm / 1000.0;
@@ -267,11 +261,10 @@ namespace wsg_50_interface
       if (state == GRASP_STATE_ERROR && ack_fault(true) != 0) return false;
     }
 
-    // Position mode. STOP aborts a running MOVE (a MOVE while moving is rejected); not accepted in ERROR,
-    // where the MOVE is accepted as is.
+    // A MOVE while moving is rejected: STOP first (except in ERROR, where STOP is refused and MOVE accepted).
     if (std::abs(width - last_sent_width_) < kPositionDeadband && state != GRASP_STATE_ERROR)
     {
-      return true;  // same target as the MOVE already sent
+      return true;
     }
     if (state != GRASP_STATE_ERROR && stop(true) != 0) return false;
     RCLCPP_DEBUG(logger, "Gripper: MOVE %.1f mm", target_mm);
@@ -312,8 +305,7 @@ namespace wsg_50_interface
       const auto now = clock::now();
       if (std::isfinite(target))
       {
-        // Speed feed-forward: controllers step the command to each new goal, so estimate the target speed
-        // from the successive changes, and drop it when the target stops moving.
+        // Speed feed-forward estimated from the successive targets, reset when the target stops changing.
         if (!std::isfinite(prev_target))
         {
           prev_target = target;
@@ -388,7 +380,6 @@ namespace wsg_50_interface
 
   hardware_interface::return_type WSG50HardwareInterface::read(const rclcpp::Time & time, const rclcpp::Duration & period)
   {
-    // Width / speed are read by the driver thread; the fingers follow them.
     width_state_ = std::clamp(wsg_.width_, width_min_, width_max_);
     for (auto & mimic : mimics_)
     {
@@ -400,7 +391,7 @@ namespace wsg_50_interface
 
   hardware_interface::return_type WSG50HardwareInterface::write(const rclcpp::Time & time, const rclcpp::Duration & period)
   {
-    // RT loop: no socket I/O and no blocking here (see command_loop()).
+    // Real-time: no I/O, no blocking.
     if (cmd_failed_)
     {
       return hardware_interface::return_type::ERROR;
@@ -408,7 +399,7 @@ namespace wsg_50_interface
 
     if (!std::isfinite(wsg_.goal_width_))
     {
-      return hardware_interface::return_type::OK;  // no controller command yet
+      return hardware_interface::return_type::OK;
     }
 
     if (std::isnan(last_goal_position_) || std::abs(wsg_.goal_width_ - last_goal_position_) > 1e-4)
@@ -416,7 +407,7 @@ namespace wsg_50_interface
       std::unique_lock<std::mutex> lock(cmd_mutex_, std::try_to_lock);
       if (!lock.owns_lock())
       {
-        return hardware_interface::return_type::OK;  // command thread busy taking a target: retry next cycle
+        return hardware_interface::return_type::OK;  // retried next cycle
       }
       cmd_width_ = wsg_.goal_width_;
       cmd_pending_ = true;
@@ -427,6 +418,7 @@ namespace wsg_50_interface
 
     return hardware_interface::return_type::OK;
   }
+
   hardware_interface::CallbackReturn WSG50HardwareInterface::on_deactivate(const rclcpp_lifecycle::State &)
   {
     RCLCPP_INFO(rclcpp::get_logger("WSG50HardwareInterface"), "Deactivating WSG50");
@@ -444,7 +436,6 @@ namespace wsg_50_interface
     return hardware_interface::CallbackReturn::SUCCESS;
   }
 
-  #include "pluginlib/class_list_macros.hpp"
-  PLUGINLIB_EXPORT_CLASS(wsg_50_interface::WSG50HardwareInterface, hardware_interface::SystemInterface)
+}  // namespace wsg_50_interface
 
-}// namespace wsg_50_interface
+PLUGINLIB_EXPORT_CLASS(wsg_50_interface::WSG50HardwareInterface, hardware_interface::SystemInterface)
