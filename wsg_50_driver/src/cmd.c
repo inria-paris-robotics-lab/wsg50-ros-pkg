@@ -139,8 +139,9 @@ int cmd_submit( unsigned char id, unsigned char *payload, unsigned int len,
 	// Reuse message struct to receive response
 	memset( &msg, 0, sizeof( msg ) );
 
-	// Receive response. Repeat if pending.
-	do
+	// Receive response. Repeat if pending. Skip other IDs: automatic updates (possibly left on by a
+	// previous connection) arrive in between.
+	for ( ;; )
 	{
 		// Free response
 		msg_free( &msg );
@@ -153,25 +154,19 @@ int cmd_submit( unsigned char id, unsigned char *payload, unsigned int len,
 			return -1;
 		}
 
-		// Check response ID
-		if ( msg.id != id )
+		if ( msg.id != id ) continue;
+
+		if ( !pending ) break;
+
+		if ( msg.len < 2 )
 		{
-			fprintf( stderr, "Response ID (%2x) does not match submitted command ID (%2x)\n", msg.id, id );
+			fprintf( stderr, "No status code received\n" );
 			return -1;
 		}
 
-		if ( pending )
-		{
-			if ( msg.len < 2 )
-			{
-				fprintf( stderr, "No status code received\n" );
-				return -1;
-			}
-
-			status = (status_t) make_short( msg.data[0], msg.data[1] );
-		}
+		status = (status_t) make_short( msg.data[0], msg.data[1] );
+		if ( status != E_CMD_PENDING ) break;
 	}
-	while( pending && status == E_CMD_PENDING );
 
 
 	// Return payload
@@ -316,23 +311,14 @@ int cmd_connect_serial( const char *device, unsigned int bitrate )
 
 void cmd_disconnect( void )
 {
-	status_t status;
 	int res;
-	unsigned char *resp;
-	unsigned int resp_len;
 
 	printf( "Closing connection\n" );
 
-	res = cmd_submit( 0x07, NULL, 0, false, &resp, &resp_len );
-	if ( res != 2 ) printf( "Disconnect announcement failed: Response payload length doesn't match (is %d, expected 2)\n", res );
-	else
-	{
-		// Check response status
-		status = cmd_get_response_status( resp );
-		if ( status != E_SUCCESS ) printf( "Command ANNOUNCE DISCONNECT not successful: %s\n", status_to_str( status ) );
-	}
-
-	if ( res > 0 ) free( resp );
+	// No wait for the reply: it can be stuck behind automatic updates and block the shutdown.
+	msg_t msg = { .id = 0x07, .len = 0, .data = NULL };
+	res = msg_send( &msg );
+	if ( res < 0 ) printf( "Disconnect announcement failed\n" );
 
 	msg_close();
 }

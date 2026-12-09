@@ -31,11 +31,9 @@
  * \brief WSG-50 ROS driver.
  */
 
-
 //------------------------------------------------------------------------
 // Includes
 //------------------------------------------------------------------------
-
 
 #include <signal.h>
 #include <stdio.h>
@@ -44,7 +42,6 @@
 #include <assert.h>
 #include <thread>
 #include <chrono>
-
 
 #include "wsg_50_driver/common.h"
 #include "wsg_50_driver/cmd.h"
@@ -65,8 +62,6 @@
 #include "std_msgs/msg/bool.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
 
-
-
 #define GRIPPER_MIN_OPEN 2.0 // unit: mm
 #define GRIPPER_MAX_OPEN 110.0
 #define GRIPPER_MIN_SPEED 0.0
@@ -84,7 +79,7 @@ class WSG50Node : public rclcpp::Node{
             this->declare_parameter<int>("port", 1000);
             this->declare_parameter<int>("local_port", 1501);
             this->declare_parameter<std::string>("protocol", "tcp");
-            this->declare_parameter<double>("rate", 100.0); // Warning to the user if rate is too low the driver could not work properly !!
+            this->declare_parameter<double>("rate", 100.0);  // Hz, too low and the driver misbehaves
             this->declare_parameter<double>("grasping_force", 5.0);
             this->declare_parameter<bool>("finger_sensors", false);
 
@@ -110,23 +105,20 @@ class WSG50Node : public rclcpp::Node{
             }
             else{
                 RCLCPP_INFO(this->get_logger(), "Connected to WSG-50 gripper.");
-                std::string link = "\033[4;34mhttp://" + ip_ + "\033[0m";  // Bleu + souligné
+                std::string link = "\033[4;34mhttp://" + ip_ + "\033[0m";  // blue, underlined
 
                 RCLCPP_INFO(this->get_logger(), "Gripper web interface: %s", link.c_str());
 
-                // Publishers
                 g_pub_state = this->create_publisher<wsg_50_common::msg::Status>("status", 1000);
                 g_pub_joint = this->create_publisher<sensor_msgs::msg::JointState>("joint_states", 10);
                 g_pub_moving = this->create_publisher<std_msgs::msg::Bool>("moving", 10);
 
-                // Services
                 homing_srv_ = this->create_service<std_srvs::srv::Trigger>("homing", std::bind(&WSG50Node::homingSrv, this, std::placeholders::_1, std::placeholders::_2));
                 stop_srv_ = this->create_service<std_srvs::srv::Trigger>("stop", std::bind(&WSG50Node::stopSrv, this, std::placeholders::_1, std::placeholders::_2));
                 set_force_srv_ = this->create_service<wsg_50_common::srv::Conf>("set_force", std::bind(&WSG50Node::setForceSrv, this, std::placeholders::_1, std::placeholders::_2));
                 set_acc_srv_ = this->create_service<wsg_50_common::srv::Conf>("set_acc", std::bind(&WSG50Node::setAccSrv, this, std::placeholders::_1, std::placeholders::_2));
                 ack_srv_ = this->create_service<std_srvs::srv::Trigger>("ack", std::bind(&WSG50Node::ackSrv, this, std::placeholders::_1, std::placeholders::_2));
 
-                // Actions
                 move_action_server_ = rclcpp_action::create_server<wsg_50_common::action::Cmd>(
                     this,
                     "wsg_50_cmd",
@@ -134,7 +126,6 @@ class WSG50Node : public rclcpp::Node{
                     std::bind(&WSG50Node::handle_cancel, this, std::placeholders::_1),
                     std::bind(&WSG50Node::handle_accepted, this, std::placeholders::_1));
 
-                // Initialize gripper
                 RCLCPP_INFO(this->get_logger(), "Ready to use. Homing and taring gripper, stand away...");
                 RCLCPP_INFO(this->get_logger(), "Homing gripper...");
                 if (homing()){
@@ -147,7 +138,7 @@ class WSG50Node : public rclcpp::Node{
                 else{
                     RCLCPP_INFO(this->get_logger(), "Gripper homed.");
                 }
-                rclcpp::sleep_for(std::chrono::milliseconds(500));  // Pause de 5 secondes
+                rclcpp::sleep_for(std::chrono::milliseconds(500));
                 if (this->finger_sensors_){
                     RCLCPP_INFO(this->get_logger(), "Taring gripper...");
                     if(doTare()==0){
@@ -177,7 +168,7 @@ class WSG50Node : public rclcpp::Node{
 
         ~WSG50Node() {
             if (auto_update_thread_.joinable()) {
-                auto_update_thread_.join(); // Attend la fin du thread
+                auto_update_thread_.join();
             }
             cmd_disconnect();
             RCLCPP_INFO(this->get_logger(), "Disconnected from WSG-50 gripper.");
@@ -193,13 +184,10 @@ class WSG50Node : public rclcpp::Node{
         rclcpp::TimerBase::SharedPtr timer_;
         std::thread auto_update_thread_;
 
-        // Publishers
         rclcpp::Publisher<wsg_50_common::msg::Status>::SharedPtr g_pub_state;
         rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr g_pub_joint;
         rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr g_pub_moving;
 
-
-        // Services
         rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr homing_srv_;
         rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr do_tare_srv_;
         rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr stop_srv_;
@@ -207,9 +195,8 @@ class WSG50Node : public rclcpp::Node{
         rclcpp::Service<wsg_50_common::srv::Conf>::SharedPtr set_acc_srv_;
         rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr ack_srv_;
 
-        // Actions
         rclcpp_action::Server<wsg_50_common::action::Cmd>::SharedPtr move_action_server_;
-        
+
         void homingSrv(const std::shared_ptr<std_srvs::srv::Trigger::Request> /*req*/,const std::shared_ptr<std_srvs::srv::Trigger::Response> res){
             RCLCPP_INFO(this->get_logger(), "Received homing command");
             RCLCPP_INFO(this->get_logger(), "Homing gripper...");
@@ -223,7 +210,6 @@ class WSG50Node : public rclcpp::Node{
                 res->success="Homing failed";
             }
         }
-        // revoir do tare marche pas 
         void doTareSrv(const std::shared_ptr<std_srvs::srv::Trigger::Request> /*req*/, const std::shared_ptr<std_srvs::srv::Trigger::Response> res){
             RCLCPP_INFO(this->get_logger(), "Received tare command");
             RCLCPP_INFO(this->get_logger(), "Taring gripper...");
@@ -237,8 +223,6 @@ class WSG50Node : public rclcpp::Node{
                 res->success="Taring failed";
             }
         }
-
-        // revoir
         void stopSrv(const std::shared_ptr<std_srvs::srv::Trigger::Request> /*req*/,const std::shared_ptr<std_srvs::srv::Trigger::Response> res){
             RCLCPP_INFO(this->get_logger(), "Received stop command");
             RCLCPP_INFO(this->get_logger(), "Stopping gripper...");
@@ -304,22 +288,18 @@ class WSG50Node : public rclcpp::Node{
         }
 
         rclcpp_action::GoalResponse handle_goal(const rclcpp_action::GoalUUID & uuid,std::shared_ptr<const wsg_50_common::action::Cmd::Goal> goal){
-            // Check if the goal is valid
             if(goal->mode<0 || goal->mode>2){
                 RCLCPP_ERROR(this->get_logger(), "Invalid command: %d. Must be 0 (move), 1 (grasp) or 2 (release)", goal->mode);
                 return rclcpp_action::GoalResponse::REJECT;
             }
-            // Check if the width is within the valid range
             if(goal->width < GRIPPER_MIN_OPEN || goal->width > GRIPPER_MAX_OPEN){
                 RCLCPP_ERROR(this->get_logger(), "Invalid width: %f. Must be between %f and %f", goal->width, GRIPPER_MIN_OPEN, GRIPPER_MAX_OPEN);
                 return rclcpp_action::GoalResponse::REJECT;
             }
-            // Check if the speed is within the valid range
             if(goal->speed <= GRIPPER_MIN_SPEED || goal->speed > GRIPPER_MAX_SPEED){
                 RCLCPP_ERROR(this->get_logger(), "Invalid speed: %f. Must be between %f and %f", goal->speed, GRIPPER_MIN_SPEED, GRIPPER_MAX_SPEED);
                 return rclcpp_action::GoalResponse::REJECT;
             }
-            // Accept the goal
             RCLCPP_INFO(this->get_logger(), "Received command request");
             (void)uuid;
             return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
@@ -327,7 +307,6 @@ class WSG50Node : public rclcpp::Node{
 
         rclcpp_action::CancelResponse handle_cancel(const std::shared_ptr<rclcpp_action::ServerGoalHandle<wsg_50_common::action::Cmd>> goal_handle){
             RCLCPP_INFO(this->get_logger(), "Received cancel request");
-            // Accept the cancel request
             (void)goal_handle;
             stop(true);
             return rclcpp_action::CancelResponse::ACCEPT;
@@ -338,7 +317,7 @@ class WSG50Node : public rclcpp::Node{
             std::thread{std::bind(&WSG50Node::move_exec, this,_1), goal_handle}.detach();
         }
 
-     
+
         void move_exec(const std::shared_ptr<rclcpp_action::ServerGoalHandle<wsg_50_common::action::Cmd>> goal_handle){
             auto goal = goal_handle->get_goal();
             auto feedback = std::make_shared<wsg_50_common::action::Cmd::Feedback>();
@@ -363,7 +342,6 @@ class WSG50Node : public rclcpp::Node{
                     goal_handle->abort(result);
                     return;
             }
-            // Update feedback during the movement and handle cancel requests
             while (g_ismoving){
                 if (goal_handle->is_canceling()) {
                     result->result = false;
@@ -372,11 +350,9 @@ class WSG50Node : public rclcpp::Node{
                     RCLCPP_INFO(this->get_logger(), "Goal cancel confirmation sent");
                     return;
                 }
-                // Update feedback
                 feedback->position = current_width_;
                 goal_handle->publish_feedback(feedback);
             }
-            // Check the result of the movement
             if (rclcpp::ok()) {
                 if (error<0){
                     result->result = false;
@@ -418,9 +394,8 @@ class WSG50Node : public rclcpp::Node{
                     goal_handle->abort(result);
                 }
             }
-           
-        }
 
+        }
 
         /** \brief Reads gripper responses in auto_update mode. The gripper pushes state messages in regular intervals. */
         void read_thread(int interval_ms){
@@ -429,10 +404,8 @@ class WSG50Node : public rclcpp::Node{
             status_t status;
             int res;
 
-            // double rate_exp = 1000.0 / (double)interval_ms;
             std::string names[3] = { "opening", "speed", "force" };
 
-            // Prepare messages
             wsg_50_common::msg::Status status_msg;
             status_msg.status = "UNKNOWN";
 
@@ -451,9 +424,7 @@ class WSG50Node : public rclcpp::Node{
             int cnt[3] = {0,0,0};
             auto time_start = std::chrono::system_clock::now();
 
-
             while (rclcpp::ok()) {
-                // Receive gripper response
                 msg_free(&msg);
                 res = msg_receive( &msg );
                 if (res < 0 || msg.len < 2) {
@@ -472,7 +443,7 @@ class WSG50Node : public rclcpp::Node{
                     }
                     val = convert(&msg.data[2]);
                 }
-               
+
                 // Handle response types
                 int motion = -1;
                 switch (msg.id) {
@@ -493,7 +464,7 @@ class WSG50Node : public rclcpp::Node{
                     status_msg.force = val;
                     cnt[2]++;
                     break;
-                
+
                 /***Homing ***/
                 case 0x20:
                     if (status == E_SUCCESS) {
@@ -692,7 +663,7 @@ class WSG50Node : public rclcpp::Node{
                     std_msgs::msg::Bool moving_msg;
                     moving_msg.data = motion;
                     g_pub_moving->publish(moving_msg);
-                    
+
                 }
 
                 if(motion == 0){
@@ -701,19 +672,13 @@ class WSG50Node : public rclcpp::Node{
                 else{
                     g_ismoving = true;
                 }
-                
+
                 // ***** PUBLISH state message & joint message
                 status_msg.object_grasped = object_grasped;
                 g_pub_state->publish(status_msg);
                 current_width_ = status_msg.width;
 
                 joint_states.header.stamp = rclcpp::Clock().now();
-                // joint_states.position[0] = status_msg.width/2000.0;
-                // joint_states.position[1] = status_msg.width/2000.0;
-                // joint_states.velocity[0] = status_msg.speed/1000.0;
-                // joint_states.velocity[1] = status_msg.speed/1000.0;
-                // joint_states.effort[0] = status_msg.force;
-                // joint_states.effort[1] = status_msg.force;
                 joint_states.position[0] = status_msg.width/1000.0;
                 joint_states.velocity[0] = status_msg.speed/1000.0;
                 joint_states.effort[0] = status_msg.force;
@@ -724,7 +689,6 @@ class WSG50Node : public rclcpp::Node{
                 double t_ = t.count();
                 if (t_ > 5.0) {
                     time_start = std::chrono::system_clock::now();
-                    //printf("Infos for %5.1fHz, %5.1fHz, %5.1fHz\n", (double)cnt[0]/t_, (double)cnt[1]/t_, (double)cnt[2]/t_);
 
                     std::string info = "Rates for ";
                     for (int i=0; i<3; i++) {
@@ -733,15 +697,11 @@ class WSG50Node : public rclcpp::Node{
                         if (rate_is == 0.0)
                             RCLCPP_ERROR(this->get_logger(), "Did not receive data for %s", names[i].c_str());
                     }
-                    // RCLCPP_DEBUG_STREAM((info + " expected: " + std::to_string((int)rate_exp) + "Hz").c_str());
                     cnt[0] = 0; cnt[1] = 0; cnt[2] = 0;
                 }
 
-
             }
 
-            // Disable automatic updates
-            // TODO: The functions will receive an unexpected response
             getOpening(0);
             getSpeed(0);
             getForce(0);
@@ -751,12 +711,6 @@ class WSG50Node : public rclcpp::Node{
 
 };
 
-
-
-/**
- * The main function
- */
-
 int main( int argc, char **argv )
 {
     rclcpp::init(argc, argv);
@@ -765,8 +719,3 @@ int main( int argc, char **argv )
     rclcpp::shutdown();
     return 0;
 }
-
-
-//------------------------------------------------------------------------
-// Testing functions
-//------------------------------------------------------------------------

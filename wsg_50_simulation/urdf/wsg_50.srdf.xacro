@@ -1,8 +1,4 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!--This does not replace URDF, and is not an extension of URDF.
-    This is a format for representing semantic information about the robot structure.
-    A URDF file must exist for this robot as well, where the joints and the links that are referenced are defined
--->
 <robot xmlns:xacro="http://wiki.ros.org/xacro">
     <xacro:macro name="weiss-wsg50_group_define" params="group_name prefix">
         <group name="${group_name}">
@@ -32,9 +28,8 @@
         </group_state>
     </xacro:macro>
 
-
     <xacro:macro name="weiss-wsg50_autocol" params="prefix">
-        
+
         <disable_collisions link1="${prefix}_mounting_plate" link2="${prefix}_base_link" reason="Adjacent"/>
         <disable_collisions link1="${prefix}_mounting_plate" link2="${prefix}_gripper_right" reason="Never"/>
         <disable_collisions link1="${prefix}_mounting_plate" link2="${prefix}_gripper_left" reason="Never"/>
@@ -45,7 +40,7 @@
         <disable_collisions link1="${prefix}_base_link" link2="${prefix}_gripper_left" reason="Adjacent"/>
         <disable_collisions link1="${prefix}_base_link" link2="${prefix}_finger_left" reason="Never"/>
         <disable_collisions link1="${prefix}_base_link" link2="${prefix}_finger_right" reason="Never"/>
-        
+
         <disable_collisions link1="${prefix}_gripper_right" link2="${prefix}_gripper_left" reason="Adjacent"/>
         <disable_collisions link1="${prefix}_gripper_right" link2="${prefix}_finger_left" reason="Never"/>
         <disable_collisions link1="${prefix}_gripper_right" link2="${prefix}_finger_right" reason="Adjacent"/>
@@ -56,7 +51,6 @@
         <disable_collisions link1="${prefix}_finger_left" link2="${prefix}_finger_right" reason="Adjacent"/>
 
     </xacro:macro>
-
 
     <xacro:macro name="weiss-wsg50_col_with" params="prefix link">
         <disable_collisions link1="${prefix}_mounting_plate" link2="${link}" reason="Never"/>

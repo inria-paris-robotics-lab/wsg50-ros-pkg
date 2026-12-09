@@ -172,28 +172,12 @@ void quit( const char *reason )
 
 
 const char * getStateValues( unsigned char *b ){
-
-	
-	// unsigned char aux[4]; 
 	char *resp = (char *) malloc(1024);
 	if (resp == NULL) {
 		dbgPrint("Error allocating memory for response string.\n");
 		return NULL;
 	}
-	resp[0] = '\0'; // Initialize the response string
-	
-	// aux[0] = b[0];
-	// aux[1] = b[1];
-	// aux[2] = b[2];
-	// aux[3] = b[3];
-
-	// dbgPrint("Dins de getStateValues.\n");
-	// dbgPrint("b[2] = 0x%x\n", b[2]);
-	// dbgPrint("b[3] = 0x%x\n", b[3]);
-	// dbgPrint("b[4] = 0x%x\n", b[4]);
-	// dbgPrint("b[5] = 0x%x\n", b[5]);
-	
-
+	resp[0] = '\0';
 
 	if (b[2] & 0x1){	// D0 ==> LSB
 		//dbgPrint("Fingers Referenced.\n");

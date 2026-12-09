@@ -5,7 +5,6 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-# find dependencies
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
@@ -38,23 +37,18 @@ set(DRIVER_SOURCES
   src/serial.c
 )
 
-
-# let the compiler search for headers in the include folder
 include_directories(include)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
- 
-# define a library target called wsg_50_driver
-add_library(wsg_50_driver ${DRIVER_SOURCES}) 
- 
-# this line to exports the library
+
+add_library(wsg_50_driver ${DRIVER_SOURCES})
+
 ament_export_targets(wsg_50_driver HAS_LIBRARY_TARGET)
- 
-# install the include/my_cpp_library directory to the install/include/my_cpp_library
+
 install(
   DIRECTORY include/wsg_50_driver
   DESTINATION include
 )
- 
+
 install(
   TARGETS wsg_50_driver
   EXPORT wsg_50_driver
@@ -63,14 +57,13 @@ install(
   RUNTIME DESTINATION bin
   INCLUDES DESTINATION include
 )
-# add the executable target
 add_executable(wsg_50_driver_node src/main.cpp ${DRIVER_SOURCES})
-ament_target_dependencies(wsg_50_driver_node 
-  rclcpp 
+ament_target_dependencies(wsg_50_driver_node
+  rclcpp
   rclcpp_action
-  std_msgs 
-  std_srvs 
-  sensor_msgs 
+  std_msgs
+  std_srvs
+  sensor_msgs
   wsg_50_common)
 
 install(TARGETS

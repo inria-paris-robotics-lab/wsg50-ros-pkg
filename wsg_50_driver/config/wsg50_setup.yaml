@@ -1,9 +1,14 @@
 gripper_name: "wsg"
-ip_address: "192.168.1.20"
+ip_address: "192.168.1.23"
 port: 1000
 protocol: "tcp"
 local_port: 1501
 rate: 100.0
 grasping_force: 10.0
-speed: 20.0
+speed: 200.0              # mm/s, WSG-50 max 420
 finger_sensors: "false"
+# "script" (default): wsg_50_driver/scripts/teleop_spring.lua must run on the gripper (autostart).
+# "native": built-in commands (STOP + MOVE per target, GRASP below 10 mm).
+control_mode: "script"
+max_force: 40.0           # N, script mode: force when the target is force_travel inside the contact
+force_travel: 0.020       # m, script mode
