@@ -65,7 +65,7 @@ private:
   void stop_command_thread();
   // Native mode: MOVE (stop on contact) above grasp_width_, GRASP below, RELEASE when leaving a grasp.
   bool apply_target(double width);
-  // Script mode: streams the target to teleop_spring.lua / teleop_clamp.lua running on the gripper.
+  // Script mode: streams the target to teleop_spring.lua running on the gripper.
   void script_loop();
   bool send_script_target(double width, double speed);
 

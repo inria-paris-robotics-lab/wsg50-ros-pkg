@@ -47,7 +47,7 @@ namespace wsg_50_interface
     }
     if (const auto * v = param("max_force")) max_force_ = std::stod(*v);
     if (const auto * v = param("force_travel")) force_travel_ = std::stod(*v);
-    RCLCPP_INFO(rclcpp::get_logger("WSG50HardwareInterface"), "Control mode: %s%s", script_mode_ ? "script (teleop_*.lua)" : "native",
+    RCLCPP_INFO(rclcpp::get_logger("WSG50HardwareInterface"), "Control mode: %s%s", script_mode_ ? "script (teleop_spring.lua)" : "native",
                 script_mode_ ? (", max force " + std::to_string(max_force_) + " N, force travel " + std::to_string(force_travel_ * 1000.0) + " mm").c_str() : "");
     const auto grasp_width = info.hardware_parameters.find("grasp_width");
     if (grasp_width != info.hardware_parameters.end())
@@ -122,7 +122,7 @@ namespace wsg_50_interface
       if (wsg_.script_reply_ns_ == 0)
       {
         RCLCPP_ERROR(rclcpp::get_logger("WSG50HardwareInterface"),
-                     "control_mode 'script' but the gripper script does not answer (%s): run teleop_spring.lua or teleop_clamp.lua on it "
+                     "control_mode 'script' but the gripper script does not answer (%s): run teleop_spring.lua on it "
                      "(Scripting > Interactive Scripting, or as autostart script)",
                      wsg_.script_status_ >= 0 ? status_to_str(static_cast<status_t>(wsg_.script_status_.load())) : "no reply");
         wsg_.disconnect();

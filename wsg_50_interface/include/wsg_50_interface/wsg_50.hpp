@@ -44,11 +44,9 @@ class WSG50Driver{
         int auto_update_ms_ = 0;
         std::atomic<bool> width_received_{false};
 
-        // Last reply of the teleop_*.lua script: steady-clock time (0: none), status, mode, contact width [m] (< 0: none).
+        // Last reply of teleop_spring.lua: steady-clock time (0: none) and status.
         std::atomic<int64_t> script_reply_ns_{0};
         std::atomic<int> script_status_{-1};
-        std::atomic<int> script_mode_{-1};
-        std::atomic<double> script_contact_{-1.0};
 
         WSG50Driver();
         ~WSG50Driver();

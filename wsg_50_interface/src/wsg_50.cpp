@@ -116,13 +116,10 @@ void WSG50Driver::read_thread(int interval_ms){
             script_status_ = status;
             if (msg.len >= 26) {
                 grasp_state_ = msg.data[2];
-                script_mode_ = msg.data[5];
                 width_ = convert(&msg.data[6]) / 1000.0;
                 width_received_ = true;
                 speed_ = convert(&msg.data[10]) / 1000.0;
                 force_ = convert(&msg.data[14]);
-                const float contact = convert(&msg.data[22]);
-                script_contact_ = contact < 0.0f ? -1.0 : contact / 1000.0;
                 script_reply_ns_ = std::chrono::duration_cast<std::chrono::nanoseconds>(
                     std::chrono::steady_clock::now().time_since_epoch()).count();
             }

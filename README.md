@@ -166,7 +166,7 @@ Below is an example configuration for integrating the WSG-50 gripper with ROS 2 
 - `speed`: The speed (in mm/s) at which the gripper moves. This controls how quickly the gripper opens or closes.
 - `finger_sensors`: A boolean value indicating whether the gripper’s finger sensors are enabled. These sensors can provide more precise effort feedback.
 - `control_mode` (optional): `script` (default) or `native`.
-  - `script`: the gripper runs `wsg_50_driver/scripts/teleop_spring.lua` (speed loop on the gripper, ~100 Hz), the target is streamed at 50 Hz. Pressing below the contact width raises the force from its minimum up to `max_force` over `force_travel`. Install it once: upload it to `/user` (Scripting > File Manager) and set it as autostart script (Settings > System). `teleop_clamp.lua` is an alternative with a latched clamp.
+  - `script`: the gripper runs `wsg_50_driver/scripts/teleop_spring.lua` (speed loop on the gripper, ~100 Hz), the target is streamed at 50 Hz. Pressing below the contact width raises the force from its minimum up to `max_force` over `force_travel`. Install it once: upload it to `/user` (Scripting > File Manager) and set it as autostart script (Settings > System).
   - `native`: a target above `grasp_width` is a MOVE that stops on contact, a target below it is a GRASP (force-controlled hold). GRASP needs "Part Width Tolerance" at its maximum in the gripper web interface, otherwise a contact at an unexpected width is rejected.
 - `grasp_width` (optional, native mode): width (m) below which a target becomes a GRASP. Default: `0.010`.
 - `max_force` (optional, script mode): maximum clamping force (N). Default: `20.0`.
