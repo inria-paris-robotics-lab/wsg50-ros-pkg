@@ -139,9 +139,8 @@ int cmd_submit( unsigned char id, unsigned char *payload, unsigned int len,
 	// Reuse message struct to receive response
 	memset( &msg, 0, sizeof( msg ) );
 
-	// Receive response. Repeat if pending. Messages with another ID are skipped: the gripper keeps pushing
-	// automatic updates (opening, speed, force, state...) that may still be enabled from a previous
-	// connection, and they used to make every command at startup (homing, force limit) fail.
+	// Receive response. Repeat if pending. Skip other IDs: automatic updates (possibly left on by a
+	// previous connection) arrive in between.
 	for ( ;; )
 	{
 		// Free response
@@ -155,7 +154,6 @@ int cmd_submit( unsigned char id, unsigned char *payload, unsigned int len,
 			return -1;
 		}
 
-		// Skip messages that are not the response to this command
 		if ( msg.id != id ) continue;
 
 		if ( !pending ) break;
@@ -313,17 +311,12 @@ int cmd_connect_serial( const char *device, unsigned int bitrate )
 
 void cmd_disconnect( void )
 {
-	status_t status;
 	int res;
-	unsigned char *resp;
-	unsigned int resp_len;
 
 	printf( "Closing connection\n" );
 
-	// Announce the disconnection without waiting for the reply: it never came before automatic updates
-	// (which cmd_submit now skips), so waiting would block the shutdown.
+	// No wait for the reply: it can be stuck behind automatic updates and block the shutdown.
 	msg_t msg = { .id = 0x07, .len = 0, .data = NULL };
-	(void) status; (void) resp; (void) resp_len;
 	res = msg_send( &msg );
 	if ( res < 0 ) printf( "Disconnect announcement failed\n" );
 

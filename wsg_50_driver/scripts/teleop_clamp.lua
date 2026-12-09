@@ -1,47 +1,43 @@
--- teleop_clamp.lua - WSG 50 (firmware 4.0): continuous position tracking + firmware force clamping for
--- teleoperation (CLAMP law; teleop_spring.lua is the simpler alternative). ROS driver: control_mode: "script".
+-- WSG 50 (firmware 4.0) teleop script, used by the ROS driver with control_mode: "script".
+-- Clamp law: the fingers track the target with a speed loop at ~100 Hz. Closing onto a part clamps it with
+-- grasping.clamp(), the force growing from FMIN at contact to fmax ftravel mm deeper. Opening past the
+-- contact releases it. The target may go down to -ftravel: the fingers stop at WIDTH_MIN but the force uses
+-- the unclamped target (full force on thin parts). teleop_spring.lua is the simpler alternative.
 --
--- Install: upload to /user on the gripper (Scripting > File Manager), run it from Scripting > Interactive
--- Scripting (console output visible there), or set it as autostart script (Settings > System) once tested.
+-- Install: upload to /user (Scripting > File Manager), test from Scripting > Interactive Scripting, then set
+-- it as autostart script (Settings > System).
 --
--- Custom commands (binary protocol, payload floats are little-endian f32 as ntob/bton):
---   0xB0 READ                                       state reply only
---   0xB1 TARGET  width[mm] vmax[mm/s] fmax[N] ftravel[mm] [target speed[mm/s], feed-forward, optional]
---        The fingers track `width` with a speed loop running here at ~100 Hz (no stop/start per target).
---        Closing onto a part (axis blocked) clamps it with grasping.clamp(): the clamping force grows from
---        FMIN to fmax as the target goes ftravel mm inside the contact width. A target opened past the
---        contact releases it. The target may go below 0 (down to -ftravel): the fingers stop at WIDTH_MIN
---        but the force uses the unclamped target, so a thin part can be clamped with fmax too.
---   0xB2 SPEED   v[mm/s]                            raw mc.speed(v)                                  (test)
---   0xB3 MOVE    width[mm] speed[mm/s]              raw mc.move(width, speed, stop on block), no wait (test)
---   0xB4 CLAMP   force[N]                           raw mc.force(force) + grasping.clamp()           (test)
---   0xB5 STOP                                       stop motion / clamping, idle
--- Every command is answered with the same id:
---   u16 status, u8 grasping state, u8 blocked, u8 busy, u8 mode, f32 width[mm], f32 speed[mm/s],
---   f32 force[N], f32 force limit[N], f32 contact width[mm] (-1 if none), f32 control loop counter (rate = delta / host time)
+-- Commands (payload floats: little-endian f32):
+--   0xB0 READ
+--   0xB1 TARGET  width[mm] vmax[mm/s] fmax[N] ftravel[mm] [target speed[mm/s]]
+--   0xB2 SPEED   v[mm/s]                  (test) raw mc.speed
+--   0xB3 MOVE    width[mm] speed[mm/s]    (test) raw mc.move, stop on block
+--   0xB4 CLAMP   force[N]                 (test) raw mc.force + grasping.clamp
+--   0xB5 STOP
+-- Reply, same id: u16 status, u8 grasping state, u8 blocked, u8 busy, u8 mode, f32 width[mm],
+--   f32 speed[mm/s], f32 force[N], f32 force limit[N], f32 contact width[mm] (-1: none), f32 loop counter
 
 local ID_READ, ID_TARGET, ID_SPEED, ID_MOVE, ID_CLAMP, ID_STOP = 0xB0, 0xB1, 0xB2, 0xB3, 0xB4, 0xB5
 
-local PERIOD_MS    = 10    -- control loop period
-local KP           = 15.0  -- 1/s, speed = KP * position error
-local ACCEL        = 3000  -- mm/s^2, finger acceleration limit set at start (gripper default is low)
-local BLOCK_CYCLES = 3     -- consecutive blocked cycles (fingers stopped, closing) to accept a contact
-local STALL_SPEED  = 5.0   -- mm/s, |speed| below this counts as stopped
-local TRACK_FORCE  = 40.0  -- N, force (motor current) limit while tracking: it also caps acceleration and
-                           -- braking, 10-15 N saturated the motor and capped the speed at ~120 mm/s
-local VMIN         = 5.0   -- mm/s, slowest tracking speed (below, friction stalls the fingers)
-local DEADBAND     = 0.5   -- mm, stop when this close to the target
-local FMIN         = 5.0   -- N, minimum gripping force of the WSG 50
-local CLAMP_TRAVEL = 10.0  -- mm, max finger travel to build up the clamping force
-local RELEASE_HYST = 2.0   -- mm, target this far beyond the contact width releases the part
-local CLAMP_SPEED  = 20.0  -- mm/s, grasp() speed when clamp() is refused (the part is already touched)
-local WIDTH_MIN    = 1.0   -- mm, targets are clamped to [WIDTH_MIN, WIDTH_MAX] (never drive into the end stops)
+local PERIOD_MS    = 10    -- ms
+local KP           = 15.0  -- 1/s
+local ACCEL        = 3000  -- mm/s^2 (gripper default is low)
+local BLOCK_CYCLES = 3     -- blocked cycles in a row to accept a contact
+local STALL_SPEED  = 5.0   -- mm/s
+local TRACK_FORCE  = 40.0  -- N, also caps acceleration: 10-15 N limited the speed to ~120 mm/s
+local VMIN         = 5.0   -- mm/s, slower stalls on friction
+local DEADBAND     = 0.5   -- mm
+local FMIN         = 5.0   -- N, WSG 50 minimum
+local CLAMP_TRAVEL = 10.0  -- mm
+local RELEASE_HYST = 2.0   -- mm
+local CLAMP_SPEED  = 20.0  -- mm/s, grasp() fallback when clamp() is refused
+local WIDTH_MIN    = 1.0   -- mm, keeps off the end stops
 local WIDTH_MAX    = 108.0
-local END_ZONE     = 10.0  -- mm, within this distance of an end stop the speed is limited to END_SPEED
+local END_ZONE     = 10.0  -- mm from an end stop: speed limited to END_SPEED
 local END_SPEED    = 30.0  -- mm/s
-local HOST_TIMEOUT = 20    -- control loops (~0.2 s) without a new TARGET: stop the speed command
-local FORCE_STEP   = 1.0   -- N, re-clamp only for force changes larger than this
-local PC_STOP_ON_BLOCK = 4 -- mc.move flag (D2)
+local HOST_TIMEOUT = 20    -- loops without TARGET before stopping
+local FORCE_STEP   = 1.0   -- N
+local PC_STOP_ON_BLOCK = 4 -- mc.move flag
 
 local E_OK   = E_SUCCESS or 0
 local E_FAIL = E_CMD_FAILED or 18
@@ -49,12 +45,12 @@ local E_FAIL = E_CMD_FAILED or 18
 local MODE_IDLE, MODE_TRACK, MODE_CLAMPED = 0, 1, 2
 local mode = MODE_IDLE
 local target, vmax, fmax, ftravel, vff = nil, 200.0, 20.0, 20.0, 0.0
-local target_raw = nil       -- target before clamping to [WIDTH_MIN, WIDTH_MAX], sets the force
+local target_raw = nil       -- unclamped, sets the force
 local track_force_set = false
-local contact = nil          -- width where the part was touched
+local contact = nil          -- mm
 local clamped_force = nil
-local moving = false         -- a speed command is active
-local blocked_count = 0      -- consecutive cycles blocked while closing
+local moving = false
+local blocked_count = 0
 local loop_count = 0
 local loops_since_target = 0
 local was_online = false
@@ -64,7 +60,7 @@ for _, id in ipairs({ ID_READ, ID_TARGET, ID_SPEED, ID_MOVE, ID_CLAMP, ID_STOP }
 local function f32(p, i) return bton({ p[i], p[i + 1], p[i + 2], p[i + 3] }) end
 local function clamp(x, lo, hi) return math.max(lo, math.min(hi, x)) end
 local function hasbit(x, p) return x % (p + p) >= p end  -- no bit operators in Lua 5.1
-local SF_BLOCKED_MINUS, SF_BLOCKED_PLUS = 4, 8            -- system state flags (gripper.state())
+local SF_BLOCKED_MINUS, SF_BLOCKED_PLUS = 4, 8            -- gripper.state() flags
 
 local function reply(id, status)
   if not cmd.online() then return end
@@ -83,15 +79,12 @@ local function stop_all()
   clamped_force = nil
 end
 
--- Force for the current target: FMIN at the contact width, fmax ftravel mm inside it.
 local function target_force()
   local depth = contact - target_raw
   return FMIN + (fmax - FMIN) * clamp(depth / math.max(ftravel, 0.1), 0.0, 1.0)
 end
 
--- Clamp the part already touched by the fingers with `force`. grasping.clamp() first (travel positive, the
--- direction comes from the block); if refused, grasp() the touched part (nominal width just inside it).
--- On failure, drop to the minimum force and stop instead of pushing with the tracking force.
+-- grasping.clamp() the touched part, grasp() it if refused. On failure, minimum force and stop.
 local function do_clamp(force)
   track_force_set = false
   mc.force(force)
@@ -114,13 +107,13 @@ local function track()
 
   if mode == MODE_CLAMPED then
     if target > contact + RELEASE_HYST then
-      grasping.stop_clamping()          -- target opened past the part: let it go, track again
+      grasping.stop_clamping()
       mode, contact, clamped_force = MODE_TRACK, nil, nil
       track_force_set = false
     else
       local f = target_force()
       if math.abs(f - clamped_force) > FORCE_STEP then
-        -- New force: re-clamp. If the firmware refuses a clamp while clamping, stop clamping first.
+        -- The firmware may refuse a clamp while clamping: stop clamping first.
         if not pcall(do_clamp, f) then
           grasping.stop_clamping()
           do_clamp(f)
@@ -139,8 +132,7 @@ local function track()
   local flags = gripper.state()
   local blocked_closing = hasbit(flags, SF_BLOCKED_MINUS)
   local blocked_opening = hasbit(flags, SF_BLOCKED_PLUS)
-  -- The block flag also flickers when the fingers reverse direction: a contact needs the fingers stopped while
-  -- closing for BLOCK_CYCLES consecutive cycles.
+  -- The block flag also flickers when the fingers reverse: require it for BLOCK_CYCLES while stopped.
   if blocked_closing and e < 0 and math.abs(mc.speed()) < STALL_SPEED then
     blocked_count = blocked_count + 1
   else
@@ -148,29 +140,23 @@ local function track()
   end
   if blocked_count >= BLOCK_CYCLES then
     blocked_count = 0
-    do
-      -- Closing onto a part: clamp it with the force matching the target depth.
-      contact = pos
-      moving = false
-      do_clamp(target_force())
-      mode = MODE_CLAMPED
-      track_force_set = false
-      return
-    end
+    contact = pos
+    moving = false
+    do_clamp(target_force())
+    mode = MODE_CLAMPED
+    track_force_set = false
+    return
   end
   if blocked_opening and e > 0 and math.abs(mc.speed()) < STALL_SPEED then
-    -- Blocked while opening (end stop / obstacle): just stop.
     if moving then mc.stop(); moving = false end
     return
   end
 
   if math.abs(e) <= DEADBAND and math.abs(vff) < VMIN then
-    -- On target and the target is not moving (else keep following it with the feed-forward speed).
     if moving then mc.stop(); moving = false end
     return
   end
   local v = clamp(vff + KP * e, -vmax, vmax)
-  -- Slow down near the end stops (the target itself never goes beyond them).
   if (pos < WIDTH_MIN + END_ZONE and v < 0) or (pos > WIDTH_MAX - END_ZONE and v > 0) then
     v = clamp(v, -END_SPEED, END_SPEED)
   end
@@ -205,22 +191,18 @@ end
 printf("teleop_clamp.lua running\n")
 while true do
   local ok, err = pcall(function()
-    -- New host connection: start idle (unless holding a part) and re-apply the tracking force limit and
-    -- acceleration, which the host may have changed (e.g. the ROS driver sets its grasping force at startup).
-    -- (No motion command here: the host may be homing the gripper, a stop would abort it.)
+    -- New host connection: re-apply force and acceleration. No motion command (would abort a homing).
     local online = cmd.online()
     if online and not was_online then
-      was_online = true                    -- set first: an error below must not re-run this every loop
-      track_force_set = false              -- force limit + acceleration re-applied when tracking starts
+      was_online = true
+      track_force_set = false
       if mode == MODE_TRACK then
         if moving then mc.stop(); moving = false end
         mode = MODE_IDLE
       end
     end
     if not online then was_online = false end
-    -- Drain every pending command (cheap: only the latest target matters), then reply ONCE per loop: a reply
-    -- per command (state reads + TCP send) is slower than a 50 Hz command stream, which built a backlog of
-    -- stale targets executed seconds late.
+    -- Drain all commands, reply once: a reply per command is slower than the 50 Hz stream.
     local last_id, last_status = nil, E_OK
     while cmd.online() and cmd.available() > 0 do
       local id, payload = cmd.read()
@@ -230,17 +212,17 @@ while true do
       last_id = id
     end
     if last_id ~= nil then
-      pcall(reply, last_id, last_status)   -- a failed reply (host gone / slow) must not stop the control
+      pcall(reply, last_id, last_status)
     end
     loops_since_target = loops_since_target + 1
     if mode == MODE_TRACK and moving and (not cmd.online() or loops_since_target > HOST_TIMEOUT) then
-      mc.stop(); moving = false              -- host gone or silent: do not keep a speed command running
+      mc.stop(); moving = false
     end
     if mode ~= MODE_IDLE and target ~= nil and loops_since_target <= HOST_TIMEOUT then track() end
   end)
   if not ok then
     printf("control error: %s\n", tostring(err))
-    if moving then pcall(mc.stop) end       -- only stop our own motion (never abort a host command, e.g. homing)
+    if moving then pcall(mc.stop) end  -- never abort a host command (homing)
     moving = false
     mode = MODE_IDLE
     contact = nil

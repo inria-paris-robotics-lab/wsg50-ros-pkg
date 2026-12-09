@@ -167,9 +167,7 @@ int tcp_read( unsigned char *buf, unsigned int len )
     if ( conn.sock <= 0 || buf == NULL ) return -1;
     if ( len == 0 ) return 0;
 
-	// Wait until data is available WITHOUT holding the communication mutex: holding it across a blocking
-	// recv() made every send wait for the next incoming message, and deadlocked the sender whenever the
-	// gripper sent nothing (e.g. no automatic updates). Send and receive stay serialized by the mutex.
+	// Wait for data without holding the mutex, else a send waits for the next incoming message.
 	{
 		struct pollfd pfd;
 		pfd.fd = conn.sock;
@@ -177,11 +175,10 @@ int tcp_read( unsigned char *buf, unsigned int len )
 		pfd.revents = 0;
 		int pr;
 		do pr = poll( &pfd, 1, TCP_RCV_TIMEOUT_SEC * 1000 ); while ( pr < 0 && errno == EINTR );
-		if ( pr <= 0 ) res = -1;  // timeout / error: same handling as a failed recv() below
+		if ( pr <= 0 ) res = -1;
 		else
 		{
 			pthread_mutex_lock(&comm_mutex);
-			// Read desired number of bytes (at most what is available, as before)
 			res = recv( conn.sock, buf, len, 0 );
 			pthread_mutex_unlock(&comm_mutex);
 		}

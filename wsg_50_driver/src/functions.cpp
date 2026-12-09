@@ -598,9 +598,6 @@ const char * systemState( void )
 
 	// Submit command and wait for response. Expecting exactly 4 bytes response payload.
 	res = cmd_submit( 0x40, payload, 3, false, &resp, &resp_len );
-	// printf("Envoi : ID = %d, Payload = [%d %d %d], Len = %d\n", 
-	// 	0x40, payload[0], payload[1], payload[2], 3);
- 
 	if ( res != 6 )
 	{
 		dbgPrint( "Response payload length doesn't match (is %d, expected 6)\n", res );
@@ -610,17 +607,6 @@ const char * systemState( void )
 
 	// Check response status
 	status = cmd_get_response_status( resp );
-	// printf("Statut brut reçu: %d (0x%04X)\n", status, status);
-
-
-	
-	// dbgPrint("LSB -> resp[0]: %x\n", resp[2]);
-	// dbgPrint("       resp[1]: %x\n", resp[3]);
-	// dbgPrint("       resp[2]: %x\n", resp[4]);
-	// dbgPrint("MSB -> resp[3]: %x\n", resp[5]);
-	
-	// const char * state = getStateValues(resp);
-	// dbgPrint("State: %s\n", state);
 
 	if ( status != E_SUCCESS )
 	{

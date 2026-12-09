@@ -5,14 +5,10 @@ protocol: "tcp"
 local_port: 1501
 rate: 100.0
 grasping_force: 10.0
-speed: 200.0              # mm/s, open/close speed (WSG-50 max 420; was 20)
+speed: 200.0              # mm/s, WSG-50 max 420
 finger_sensors: "false"
-# "native": built-in commands (STOP+MOVE per target, GRASP below 10 mm).
-# "script": a wsg_50_driver/scripts/teleop_*.lua script must run on the gripper (same protocol for both):
-#   teleop_spring.lua: one law, no contact detection: speed = KP * error, motor force limit = 5 N + stiffness * |error|
-#                      (stiffness = (max_force - 5 N) / force_travel); blocked on a part, grip force = that limit.
-#   teleop_clamp.lua : position tracking, contact detected -> grasping.clamp() with a force set by the target depth.
+# "script" (default): wsg_50_driver/scripts/teleop_spring.lua must run on the gripper (autostart).
+# "native": built-in commands (STOP + MOVE per target, GRASP below 10 mm).
 control_mode: "script"
-max_force: 40.0           # N, script mode: clamping force when the target is force_travel below the contact
-force_travel: 0.020       # m, script mode: target depth below the contact width that reaches max_force
-#                         (targets down to -force_travel are allowed: max_force reachable on thin parts)
+max_force: 40.0           # N, script mode: force when the target is force_travel inside the contact
+force_travel: 0.020       # m, script mode
